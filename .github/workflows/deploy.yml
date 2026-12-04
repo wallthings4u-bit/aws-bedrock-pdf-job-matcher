@@ -1,0 +1,74 @@
+name: Deploy Serverless PDF Job Matcher
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "terraform/**"
+      - "src/**"
+      - ".github/workflows/deploy.yml"
+  workflow_dispatch: # GitHub画面から手動でいつでも実行可能
+
+permissions:
+  id-token: write # AWS OIDC認証に必須の権限
+  contents: read
+
+env:
+  AWS_REGION: us-west-2
+  TF_WORKING_DIR: terraform
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # 1. Terraformコードの静的セキュリティ解析（tfsec）
+      - name: Run tfsec security scan
+        uses: aquasecurity/tfsec-action@v1.0.3
+        with:
+          working_directory: ${{ env.TF_WORKING_DIR }}
+
+      # 2. AWS OIDC認証（アクセスキー不要の一時認証で安全にログイン）
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      # 3. Lambda 1 (Ingest) 用の依存ライブラリ(ReportLab)と日本語フォントを同梱
+      - name: Build Lambda Ingest dependencies & Japanese font
+        run: |
+          pip install -r src/ingest/requirements.txt -t src/ingest/ --upgrade
+          sudo apt-get update && sudo apt-get install -y fonts-ipafont-gothic
+          mkdir -p src/ingest/fonts
+          cp /usr/share/fonts/opentype/ipafont-gothic/ipag.ttf src/ingest/fonts/ipag.ttf
+
+      # 4. Terraformセットアップ＆初期化（tfstateは既存S3バケットへ保存）
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+
+      - name: Terraform Init
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: terraform init -backend-config="bucket=${{ secrets.TF_STATE_BUCKET }}"
+
+      # 5. 構文チェック＆実行計画作成（個人情報はGitHub Secretsから環境変数経由で注入）
+      - name: Terraform Validate & Plan
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        env:
+          TF_VAR_ses_receive_domain: ${{ secrets.SES_RECEIVE_DOMAIN }}
+          TF_VAR_notification_email: ${{ secrets.NOTIFICATION_EMAIL }}
+          TF_VAR_line_channel_secret: ${{ secrets.LINE_CHANNEL_SECRET }}
+          TF_VAR_line_channel_access_token: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN }}
+        run: |
+          terraform validate
+          terraform plan -out=tfplan
+
+      # 6. AWS環境へのインフラ＆Lambdaコード自動デプロイ
+      - name: Terraform Apply
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: terraform apply -auto-approve tfplan

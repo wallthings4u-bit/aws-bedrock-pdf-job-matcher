@@ -221,3 +221,29 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# --- Terraform (機密変数・ステート・ビルド生成物を除外) ---
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfvars.json
+.terraform.lock.hcl
+terraform/.build/
+
+# --- 個人情報・ローカル設定・PDF原本 ---
+.env
+*.pem
+*.key
+filters.json
+*.pdf
+!docs/*.pdf
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+#開発用
+memo*

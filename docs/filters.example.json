@@ -1,0 +1,10 @@
+{
+  "allowed_email_domains": [
+    "example-agent-1.co.jp",
+    "example-agent-2.com"
+  ],
+  "allowed_line_names": [
+    "サンプルエージェントLINE",
+    "案件転送用グループ"
+  ]
+}
