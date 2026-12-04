@@ -57,7 +57,7 @@ resource "aws_lambda_permission" "allow_raw_s3" {
   statement_id  = "AllowExecutionFromRawS3"
   action        = "lambda:InvokeFunction"
   function_name = aws_lambda_function.ingest.function_name
-  principal     = "://amazonaws.com"
+  principal     = "s3.amazonaws.com"
   source_arn    = aws_s3_bucket.raw.arn
 }
 
