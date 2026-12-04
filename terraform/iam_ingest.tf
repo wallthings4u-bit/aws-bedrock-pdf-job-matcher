@@ -49,6 +49,13 @@ resource "aws_iam_role_policy" "ingest_policy" {
         Effect   = "Allow"
         Action   = ["s3:PutObject"]
         Resource = "${aws_s3_bucket.archive.arn}/jobs/*"
+      },
+      # 【分散トレーシング】AWS X-Rayへトレースデータおよびテレメトリレコードを送信する権限を許可
+      {
+        Sid      = "AllowXRayTracing"
+        Effect   = "Allow"
+        Action   = ["xray:PutTraceSegments", "xray:PutTelemetryRecords"]
+        Resource = "*"
       }
     ]
   })

@@ -1,4 +1,13 @@
 # ==============================================================================
+# デッドレターキュー（DLQ）：AI判定Lambdaがリトライ後も失敗したイベントを退避するSQS
+# ==============================================================================
+resource "aws_sqs_queue" "evaluator_dlq" {
+  name                      = "${var.project_name}-evaluator-dlq"
+  message_retention_seconds = 1209600 # 失敗イベントを最大14日間保持
+  sqs_managed_sse_enabled   = true    # 保存データの暗号化（tfsec対策）
+}
+
+# ==============================================================================
 # Lambda 2: AI Evaluator & Drafter（Bedrock PDF分析・DynamoDB保存・SNS通知）
 # ==============================================================================
 
@@ -19,6 +28,16 @@ resource "aws_lambda_function" "evaluator" {
   memory_size      = 512
   filename         = data.archive_file.evaluator_zip.output_path
   source_code_hash = data.archive_file.evaluator_zip.output_base64sha256
+
+  # 【分散トレーシング】Bedrock推論やS3/DynamoDB呼び出しのボトルネック可視化用（tfsec対策）
+  tracing_config {
+    mode = "Active"
+  }
+
+  # 【耐障害性】非同期呼び出しがリトライ後も失敗した場合にSQS DLQへイベントを退避
+  dead_letter_config {
+    target_arn = aws_sqs_queue.evaluator_dlq.arn
+  }
 
   environment {
     variables = {

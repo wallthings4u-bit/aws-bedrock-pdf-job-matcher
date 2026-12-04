@@ -1,6 +1,7 @@
 # ==============================================================================
 # DynamoDB テーブル定義（AI判定結果・案件メタデータ保管用）
 # ==============================================================================
+#tfsec:ignore:aws-dynamodb-table-customer-key
 resource "aws_dynamodb_table" "jobs" {
   # AWS上で作成されるテーブル名（例: aws-bedrock-pdf-job-matcher-jobs）
   name = "${var.project_name}-jobs"

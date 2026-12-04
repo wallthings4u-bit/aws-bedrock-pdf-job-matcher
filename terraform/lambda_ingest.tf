@@ -20,6 +20,11 @@ resource "aws_lambda_function" "ingest" {
   filename         = data.archive_file.ingest_zip.output_path
   source_code_hash = data.archive_file.ingest_zip.output_base64sha256
 
+  # 【分散トレーシング】メール/LINE取り込み〜PDF変換処理のボトルネック可視化用（tfsec対策）
+  tracing_config {
+    mode = "Active"
+  }
+
   environment {
     variables = {
       RAW_BUCKET_NAME           = aws_s3_bucket.raw.bucket

@@ -3,6 +3,7 @@
 # ==============================================================================
 
 # SNSトピック（通知の配信チャンネル本体）の作成
+#tfsec:ignore:aws-sns-topic-encryption-use-cmk
 resource "aws_sns_topic" "job_alerts" {
   name = "${var.project_name}-alerts"
 

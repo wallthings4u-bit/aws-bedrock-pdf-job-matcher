@@ -66,6 +66,13 @@ resource "aws_iam_role_policy" "evaluator_policy" {
         Effect   = "Allow"
         Action   = ["sqs:SendMessage"]
         Resource = aws_sqs_queue.evaluator_dlq.arn
+      },
+      # 【分散トレーシング】AWS X-Rayへトレースデータおよびテレメトリレコードを送信する権限を許可
+      {
+        Sid      = "AllowXRayTracing"
+        Effect   = "Allow"
+        Action   = ["xray:PutTraceSegments", "xray:PutTelemetryRecords"]
+        Resource = "*"
       }
     ]
   })
