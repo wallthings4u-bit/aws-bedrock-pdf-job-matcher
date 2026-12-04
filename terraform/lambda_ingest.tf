@@ -42,12 +42,22 @@ resource "aws_lambda_function_url" "line_webhook" {
   authorization_type = "NONE"
 }
 
+# LINEからのWebhookリクエスト（Function URL）をパブリック許可する権限
+#tfsec:ignore:aws-lambda-restrict-source-arn
+resource "aws_lambda_permission" "allow_line_webhook_url" {
+  statement_id           = "AllowPublicFunctionUrlInvoke"
+  action                 = "lambda:InvokeFunctionUrl"
+  function_name          = aws_lambda_function.ingest.function_name
+  principal              = "*"
+  function_url_auth_type = "NONE"
+}
+
 # Raw用S3バケットからLambda 1を呼び出すための実行許可設定
 resource "aws_lambda_permission" "allow_raw_s3" {
   statement_id  = "AllowExecutionFromRawS3"
   action        = "lambda:InvokeFunction"
   function_name = aws_lambda_function.ingest.function_name
-  principal     = "s3.amazonaws.com"
+  principal     = "://amazonaws.com"
   source_arn    = aws_s3_bucket.raw.arn
 }
 
