@@ -12,11 +12,11 @@ data "archive_file" "ingest_zip" {
 # Lambda関数本体
 resource "aws_lambda_function" "ingest" {
   function_name    = "${var.project_name}-ingest"
-  role             = aws_iam_role.ingest_role.arn # iam.tf で定義したロールを参照
+  role             = aws_iam_role.ingest_role.arn
   handler          = "handler.lambda_handler"
   runtime          = "python3.12"
   timeout          = 30
-  memory_size      = 512 # PDF生成（ReportLab）のため少し余裕を持たせたメモリ設定
+  memory_size      = 512
   filename         = data.archive_file.ingest_zip.output_path
   source_code_hash = data.archive_file.ingest_zip.output_base64sha256
 
@@ -36,13 +36,12 @@ resource "aws_lambda_function" "ingest" {
 }
 
 # LINE Messaging APIのWebhookを受け取る専用HTTPSエンドポイント（API Gateway不要で無料）
-# ※セキュリティは handler.py 内の X-Line-Signature（HMAC-SHA256）検証で担保
 resource "aws_lambda_function_url" "line_webhook" {
   function_name      = aws_lambda_function.ingest.function_name
   authorization_type = "NONE"
 }
 
-# LINEからのWebhookリクエスト（Function URL）をパブリック許可する権限
+# LINEからのWebhookリクエスト（Function URL）をパブリック許可する権限①（InvokeFunctionUrl）
 #tfsec:ignore:aws-lambda-restrict-source-arn
 resource "aws_lambda_permission" "allow_line_webhook_url" {
   statement_id           = "AllowPublicFunctionUrlInvoke"
@@ -52,12 +51,21 @@ resource "aws_lambda_permission" "allow_line_webhook_url" {
   function_url_auth_type = "NONE"
 }
 
+# LINEからのWebhookリクエスト（Function URL）をパブリック許可する権限②（InvokeFunction）
+#tfsec:ignore:aws-lambda-restrict-source-arn
+resource "aws_lambda_permission" "allow_line_webhook_invoke" {
+  statement_id  = "AllowPublicFunctionInvoke"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.ingest.function_name
+  principal     = "*"
+}
+
 # Raw用S3バケットからLambda 1を呼び出すための実行許可設定
 resource "aws_lambda_permission" "allow_raw_s3" {
   statement_id  = "AllowExecutionFromRawS3"
   action        = "lambda:InvokeFunction"
   function_name = aws_lambda_function.ingest.function_name
-  principal     = "s3.amazonaws.com"
+  principal     = "://amazonaws.com"
   source_arn    = aws_s3_bucket.raw.arn
 }
 
@@ -71,6 +79,5 @@ resource "aws_s3_bucket_notification" "raw_notifications" {
     filter_prefix       = "email/"
   }
 
-  #先にLambda側の「許可証」ができてから、S3側の「通知設定」を作成
   depends_on = [aws_lambda_permission.allow_raw_s3]
 }
