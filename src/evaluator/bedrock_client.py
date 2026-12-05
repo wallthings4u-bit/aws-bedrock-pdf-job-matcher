@@ -70,6 +70,6 @@ def evaluate_job_pdf(job_pdf_key: str) -> dict:
         inferenceConfig={"temperature": 0.2, "maxTokens": 2048},
     )
 
-    raw_text = response["output"]["message"]["content"]["text"].strip()
+    raw_text = response["output"]["message"]["content"][0]["text"].strip()
     cleaned_json = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_text, flags=re.MULTILINE).strip()
     return json.loads(cleaned_json)
