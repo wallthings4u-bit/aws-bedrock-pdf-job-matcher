@@ -1,33 +1,117 @@
+from datetime import datetime
+import json
 import os
 import urllib.parse
+import uuid
 
-from bedrock_client import evaluate_job_pdf
-from storage_notifier import save_to_dynamodb, send_sns_notification
+import boto3
 
+from parsers import get_line_sender_name, parse_raw_email, verify_line_signature
+from pdf_generator import build_job_pdf
+
+s3 = boto3.client("s3")
+
+RAW_BUCKET = os.environ["RAW_BUCKET_NAME"]
 ARCHIVE_BUCKET = os.environ["ARCHIVE_BUCKET_NAME"]
+LINE_CHANNEL_SECRET = os.environ.get("LINE_CHANNEL_SECRET", "")
+LINE_CHANNEL_ACCESS_TOKEN = os.environ.get("LINE_CHANNEL_ACCESS_TOKEN", "")
 
 
-def lambda_handler(event: dict, context) -> dict:
-    """Archiveバケット (jobs/*.pdf) 作成イベントを受けて分析・保存・通知を実行"""
+def _save_job_pdf(job_data: dict, prefix_tag: str) -> str:
+    """正規化データをPDF化し、Archiveバケットの jobs/ 配下に保存する"""
+    pdf_bytes = build_job_pdf(job_data)
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    unique_id = uuid.uuid4().hex[:8]
+    s3_key = f"jobs/{timestamp}_{prefix_tag}_{unique_id}.pdf"
+
+    s3.put_object(
+        Bucket=ARCHIVE_BUCKET,
+        Key=s3_key,
+        Body=pdf_bytes,
+        ContentType="application/pdf",
+    )
+    print(f"Saved job PDF to s3://{ARCHIVE_BUCKET}/{s3_key}")
+    return s3_key
+
+
+def _handle_s3_email_event(event: dict) -> dict:
+    """SESがRawバケット(email/)に保存したメールを処理する"""
     for record in event.get("Records", []):
         bucket = record["s3"]["bucket"]["name"]
         key = urllib.parse.unquote_plus(record["s3"]["object"]["key"])
 
-        if bucket != ARCHIVE_BUCKET or not key.endswith(".pdf"):
+        if bucket != RAW_BUCKET or not key.startswith("email/"):
             continue
 
-        job_id = os.path.basename(key).replace(".pdf", "")
-        print(f"Starting AI evaluation for: s3://{bucket}/{key}")
+        print(f"Processing raw email: s3://{bucket}/{key}")
+        obj = s3.get_object(Bucket=bucket, Key=key)
+        raw_bytes = obj["Body"].read()
 
-        # 1. Bedrockで職務経歴書PDFと新着案件PDFを照合分析
-        evaluation = evaluate_job_pdf(key)
+        parsed = parse_raw_email(raw_bytes)
+        job_data = {
+            "subject": parsed.get("subject", "(件名なし)"),
+            "channel": "Email (SES)",
+            "source_name": parsed.get("sender", "Unknown Sender"),
+            "body": parsed.get("body", ""),
+        }
+        _save_job_pdf(job_data, "email")
 
-        # 2. 構造化結果をDynamoDBに保存
-        save_to_dynamodb(job_id, key, evaluation)
+    return {"statusCode": 200, "body": "Email processed"}
 
-        # 3. 判定結果と返信ドラフトをメール通知
-        send_sns_notification(key, evaluation)
 
-        print(f"Completed AI evaluation for {job_id}: score={evaluation.get('score')}")
+def _handle_line_webhook(event: dict) -> dict:
+    """Lambda Function URL経由のLINE Messaging API Webhookを処理する"""
+    headers = {k.lower(): v for k, v in (event.get("headers") or {}).items()}
+    signature = headers.get("x-line-signature", "")
+    body_str = event.get("body") or ""
 
-    return {"statusCode": 200, "body": "Evaluation completed"}
+    if LINE_CHANNEL_SECRET and not verify_line_signature(
+        body_str, signature, LINE_CHANNEL_SECRET
+    ):
+        print("Invalid LINE signature")
+        return {"statusCode": 401, "body": "Invalid signature"}
+
+    payload = json.loads(body_str) if body_str else {}
+    events = payload.get("events", [])
+
+    # LINE Developersの「検証(Verify)」ボタン押下時は events が空配列で届く
+    if not events:
+        print("LINE Webhook verification request succeeded")
+        return {
+            "statusCode": 200,
+            "headers": {"Content-Type": "application/json"},
+            "body": json.dumps({"status": "ok"}),
+        }
+
+    for line_event in events:
+        if line_event.get("type") != "message":
+            continue
+        message = line_event.get("message", {})
+        if message.get("type") != "text":
+            continue
+
+        text = message.get("text", "")
+        source = line_event.get("source", {})
+        sender_name = get_line_sender_name(source, LINE_CHANNEL_ACCESS_TOKEN)
+        first_line = text.splitlines()[0][:40] if text.strip() else "LINE案件メッセージ"
+
+        job_data = {
+            "subject": first_line,
+            "channel": "LINE",
+            "source_name": sender_name,
+            "body": text,
+        }
+        _save_job_pdf(job_data, "line")
+
+    return {
+        "statusCode": 200,
+        "headers": {"Content-Type": "application/json"},
+        "body": json.dumps({"status": "ok"}),
+    }
+
+
+def lambda_handler(event: dict, context) -> dict:
+    """S3イベントとLINE Webhook（Function URL）の振り分けエントリポイント"""
+    if "Records" in event:
+        return _handle_s3_email_event(event)
+    return _handle_line_webhook(event)
