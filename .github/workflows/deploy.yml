@@ -41,7 +41,15 @@ jobs:
       # 3. Lambda 1 (Ingest) 用の依存ライブラリ(ReportLab)と日本語フォントを同梱
       - name: Build Lambda Ingest dependencies & Japanese font
         run: |
-          pip install -r src/ingest/requirements.txt -t src/ingest/ --upgrade
+          rm -rf src/ingest/PIL* src/ingest/pillow* src/ingest/reportlab*
+          pip install \
+            --platform manylinux2014_x86_64 \
+            --target=src/ingest \
+            --implementation cp \
+            --python-version 3.12 \
+            --only-binary=:all: \
+            --upgrade \
+            -r src/ingest/requirements.txt
           sudo apt-get update && sudo apt-get install -y fonts-ipafont-gothic
           mkdir -p src/ingest/fonts
           cp /usr/share/fonts/opentype/ipafont-gothic/ipag.ttf src/ingest/fonts/ipag.ttf
