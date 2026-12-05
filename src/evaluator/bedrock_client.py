@@ -16,7 +16,7 @@ MODEL_ID = os.environ.get("BEDROCK_MODEL_ID", "amazon.nova-lite-v1:0")
 
 def _sanitize_doc_name(s3_key: str) -> str:
     """Bedrock APIの制約（英数字・ハイフン・空白のみ）に合わせてファイル名を整形"""
-    base = os.path.basename(s3_key).rsplit(".", 1)
+    base = os.path.basename(s3_key).rsplit(".", 1)[0]
     sanitized = re.sub(r"[^a-zA-Z0-9\-]", "-", base)
     return sanitized[:50] or "document"
 
