@@ -38,7 +38,7 @@ def parse_raw_email(raw_bytes: bytes) -> dict:
     # 普段のGmailから自動転送した場合、メールヘッダの「From」は自分のGmailアドレスになる。
     # そのため、元のエージェントのドメイン（@persol.co.jp等）が本文冒頭の転送履歴（From: 〜）に
     # 書かれているケースを考慮し、「Fromヘッダ ＋ 本文の先頭1500文字」から全ドメインを抜き出す。
-    search_target = f"{sender}\n{body[:1500]}"
+    search_target = f"{sender}\n{body}"
     found_domains = set(re.findall(r"@([a-zA-Z0-9.-]+\.[a-zA-Z]{2,})", search_target))
 
     return {
