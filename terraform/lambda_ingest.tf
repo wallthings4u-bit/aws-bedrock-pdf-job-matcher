@@ -31,6 +31,7 @@ resource "aws_lambda_function" "ingest" {
       ARCHIVE_BUCKET_NAME       = aws_s3_bucket.archive.bucket
       LINE_CHANNEL_SECRET       = var.line_channel_secret
       LINE_CHANNEL_ACCESS_TOKEN = var.line_channel_access_token
+      ALLOWED_EMAIL_DOMAINS     = join(",", var.allowed_email_domains)
     }
   }
 }

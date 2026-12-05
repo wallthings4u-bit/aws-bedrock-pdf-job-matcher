@@ -15,6 +15,22 @@ RAW_BUCKET = os.environ["RAW_BUCKET_NAME"]
 ARCHIVE_BUCKET = os.environ["ARCHIVE_BUCKET_NAME"]
 LINE_CHANNEL_SECRET = os.environ.get("LINE_CHANNEL_SECRET", "")
 LINE_CHANNEL_ACCESS_TOKEN = os.environ.get("LINE_CHANNEL_ACCESS_TOKEN", "")
+ALLOWED_EMAIL_DOMAINS = [
+    d.strip().lower().lstrip("@")
+    for d in os.environ.get("ALLOWED_EMAIL_DOMAINS", "").split(",")
+    if d.strip()
+]
+
+
+def _is_allowed_email(domains: list[str]) -> bool:
+    """抽出されたドメイン一覧に許可ドメイン（サブドメイン含む）が含まれるか判定する"""
+    if not ALLOWED_EMAIL_DOMAINS:
+        return True
+    for found in domains:
+        for allowed in ALLOWED_EMAIL_DOMAINS:
+            if found == allowed or found.endswith(f".{allowed}"):
+                return True
+    return False
 
 
 def _save_job_pdf(job_data: dict, prefix_tag: str) -> str:
@@ -48,10 +64,16 @@ def _handle_s3_email_event(event: dict) -> dict:
         raw_bytes = obj["Body"].read()
 
         parsed = parse_raw_email(raw_bytes)
+        found_domains = parsed.get("domains", [])
+
+        if not _is_allowed_email(found_domains):
+            print(f"Skipped email (unmatched domains: {found_domains}): {key}")
+            continue
+
         job_data = {
             "subject": parsed.get("subject", "(件名なし)"),
-            "channel": "Email (SES)",
-            "source_name": parsed.get("sender", "Unknown Sender"),
+            "channel": parsed.get("channel", "Email"),
+            "source_name": parsed.get("source_name", "Unknown Sender"),
             "body": parsed.get("body", ""),
         }
         _save_job_pdf(job_data, "email")

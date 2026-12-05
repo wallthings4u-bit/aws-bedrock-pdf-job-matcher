@@ -33,3 +33,9 @@ variable "line_channel_access_token" {
   type        = string
   sensitive   = true
 }
+
+variable "allowed_email_domains" {
+  description = "List of allowed agent email domains (e.g. persol.co.jp)"
+  type        = list(string)
+  default     = ["persol.co.jp"]
+}
